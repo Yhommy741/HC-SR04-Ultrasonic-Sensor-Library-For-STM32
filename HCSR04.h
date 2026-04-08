@@ -18,7 +18,7 @@ typedef struct {
 	uint16_t EchoChannel1;  		// Echo pin timer channel 1
 	uint16_t EchoChannel2;  		// Echo pin timer channel 2
 	uint32_t PulseWidth;  			// IC Pulse Width
-	float Distance;  			// Distance in mm
+	float Distance;  				// Distance in mm
 } HCSR04_t;
 
 // HC-SR04 functions

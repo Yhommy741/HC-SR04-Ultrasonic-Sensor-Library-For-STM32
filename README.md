@@ -1,5 +1,16 @@
 # HC-SR04-Ultrasonic-Sensor-Library-For-STM32
 
+A simple and efficient library for interfacing HC-SR04 ultrasonic distance sensors with STM32 microcontrollers using HAL (Hardware Abstraction Layer).
+
+## Features
+
+- Easy-to-use API for HC-SR04 ultrasonic sensor
+- Non-blocking distance measurement using timer interrupts  
+- Input capture for precise echo pulse width measurement using `HAL_TIM_ReadCapturedValue()`
+- Automatic trigger pulse generation (10μs)
+- Distance calculation with 400cm maximum range
+- Compatible with all STM32 series microcontrollers
+
 ## Hardware Connections
 
 | HC-SR04 Pin | STM32 Connection | Description |
@@ -17,10 +28,11 @@
 - Enable timer interrupt
 
 ### Echo Timer (e.g., TIM1)
-- Configure two channels for input capture
+- Configure for input capture
 - Channel 1: Rising edge detection (direct mode)
 - Channel 2: Falling edge detection (indirect mode)
 - Timer frequency should provide microsecond resolution
+- The library uses `HAL_TIM_ReadCapturedValue()` to get pulse width directly
 
 ## How to Use This Library
 
@@ -75,11 +87,10 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
     // Handle HC-SR04 trigger timing
     HCSR04_TmrElapsed_Handler(&UltrasonicSensor, htim);
     
-    // Optional: Read distance data periodically
+    // Optional: Process distance data periodically
     if(htim == &htim3) {  // Observer timer
-        // Process distance measurement
-        float distance = UltrasonicSensor.Distance;
-        // Your application code here
+        float current_distance = UltrasonicSensor.Distance;
+        // Your application logic here
     }
 }
 ```
@@ -104,6 +115,8 @@ while (1) {
 }
 ```
 
+
+
 ## Complete Example
 
 ```c
@@ -127,6 +140,7 @@ while (1) {
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "dma.h"
 #include "usart.h"
 #include "tim.h"
 #include "gpio.h"
@@ -134,6 +148,7 @@ while (1) {
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "HCSR04.h"
+#include "serial_frame.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -143,6 +158,11 @@ while (1) {
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+
+// State of Machine
+enum {
+	Setup, KalmanPos, KalmanVelo, KalmanAccel, KalmanSpringDamper
+};
 
 /* USER CODE END PD */
 
@@ -155,7 +175,9 @@ while (1) {
 
 /* USER CODE BEGIN PV */
 HCSR04_t UltrasonicSensor;
-float distance;
+SerialFrame serial_frame;
+int16_t Mode;
+float RawData;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -198,6 +220,7 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_DMA_Init();
   MX_TIM1_Init();
   MX_TIM6_Init();
   MX_TIM3_Init();
@@ -214,8 +237,20 @@ int main(void)
 	HCSR04_INIT(&UltrasonicSensor);
 	//--------------------------------------------------------
 
-	// Observer Timer Interrupt
+	// Observer Timer Interrupt ------------------------------
 	HAL_TIM_Base_Start_IT(&htim3);
+	//--------------------------------------------------------
+
+	// Serial Frame ------------------------------------------
+	SerialFrame_Init(&serial_frame, &hlpuart1, 37, 'N');
+	// Tx
+	SerialFrame_AddTxField(&serial_frame, SERIAL_TYPE_FLOAT, &RawData,
+			"RawData");
+	// Rx
+	SerialFrame_AddRxField(&serial_frame, SERIAL_TYPE_INT16, &Mode, "Mode");
+	// Start Recieve
+	SerialFrame_StartReceive(&serial_frame);
+	//--------------------------------------------------------
 
   /* USER CODE END 2 */
 
@@ -225,6 +260,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+		HCSR04_Update(&UltrasonicSensor);
 
 	}
   /* USER CODE END 3 */
@@ -279,9 +315,11 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 
 // Observer
-void ReadData(TIM_HandleTypeDef *htim){
-	if(htim == &htim3){
-		distance = UltrasonicSensor.Distance;
+void ReadData(TIM_HandleTypeDef *htim) {
+	if (htim == &htim3) {
+		RawData = UltrasonicSensor.Distance;
+		SerialFrame_BuildTxFrame(&serial_frame);
+		SerialFrame_Transmit(&serial_frame);
 	}
 }
 
@@ -292,6 +330,16 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
 	ReadData(htim);
 }
 
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+	if (huart == &hlpuart1) {
+		// Parse received frame
+		SerialFrame_ParseRxFrame(&serial_frame);
+
+		// Start receiving again
+		SerialFrame_StartReceive(&serial_frame);
+
+	}
+}
 
 /* USER CODE END 4 */
 
@@ -325,6 +373,7 @@ void assert_failed(uint8_t *file, uint32_t line)
 }
 #endif /* USE_FULL_ASSERT */
 
+
 ```
 
 ## API Reference
@@ -356,11 +405,11 @@ Sends a 10μs trigger pulse to the sensor.
 Timer interrupt handler for automatic triggering. Call this in `HAL_TIM_PeriodElapsedCallback()`.
 
 #### `void HCSR04_Update(HCSR04_t *HCSR04)`
-Updates the distance calculation based on the latest pulse width measurement.
+Updates the distance calculation based on the latest pulse width measurement using `HAL_TIM_ReadCapturedValue()`.
 
 ## Configuration Notes
 
-- **Distance Range**: 2cm - 400cm (4000mm limit set in library)
+- **Distance Range**: 2cm - 400cm (400cm limit set in library)
 - **Measurement Accuracy**: ±3mm
 - **Timer Resolution**: Ensure microsecond resolution for accurate timing
 - **Trigger Frequency**: Recommended 50-100ms between measurements

@@ -6,7 +6,7 @@
  */
 
 #include "HCSR04.h"
-#define DISTANCE_LIMIT 4000
+#define DISTANCE_LIMIT 400
 
 void HCSR04_INIT(HCSR04_t *HCSR04) {
 	//Reset Trigger Pin
@@ -41,22 +41,15 @@ void HCSR04_TmrElapsed_Handler(HCSR04_t *HCSR04, TIM_HandleTypeDef *htim) {
 
 void HCSR04_Update(HCSR04_t *HCSR04) {
 
-	uint16_t Fall = __HAL_TIM_GET_COMPARE(HCSR04->EchoHtim,
-			HCSR04->EchoChannel2);
-	uint16_t Rise = __HAL_TIM_GET_COMPARE(HCSR04->EchoHtim,
-			HCSR04->EchoChannel1);
+	HCSR04->PulseWidth = HAL_TIM_ReadCapturedValue(HCSR04->EchoHtim, HCSR04->EchoChannel2);
 
-	if (Fall >= Rise) {
-		HCSR04->PulseWidth = Fall - Rise;
-	} else {
-		HCSR04->PulseWidth = (65535 - Rise) + Fall + 1;
-	}
-
-	float dist_mm = (HCSR04->PulseWidth*10.0) / 58.0;
+	// Calculate distance
+	float dist_mm = (HCSR04->PulseWidth * 10.0) / 58.0;
 
 	if (dist_mm > DISTANCE_LIMIT) {
 		HCSR04->Distance = DISTANCE_LIMIT;
 	} else {
 		HCSR04->Distance = dist_mm;
 	}
+
 }
