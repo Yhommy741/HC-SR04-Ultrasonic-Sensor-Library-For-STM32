@@ -25,6 +25,6 @@ typedef struct {
 void HCSR04_INIT(HCSR04_t *HCSR04);
 void HCSR04_TRIGGER(HCSR04_t *HCSR04);
 void HCSR04_TmrElapsed_Handler(HCSR04_t *HCSR04, TIM_HandleTypeDef *htim);
-void HCSR04_Update(HCSR04_t *HCSR04);
+void HCSR04_IC_CaptureCallback(HCSR04_t *HCSR04, TIM_HandleTypeDef *htim);
 
 #endif /* INC_HCSR04_H_ */
